@@ -26,9 +26,19 @@ def load_state():
     return {"seen_ids": []}
 
 
+def checkin_num(entry_id):
+    # checkin ids are monotonically increasing, so they double as a chronological sort key
+    try:
+        return int(entry_id.rstrip("/").rsplit("/", 1)[-1])
+    except ValueError:
+        return 0
+
+
 def save_state(state):
-    # cap history so the file doesn't grow forever
-    state["seen_ids"] = state["seen_ids"][-MAX_HISTORY:]
+    # sets are unordered, so a plain [-N:] slice would drop random ids, including
+    # ones still in the feed (which then get reposted). Sort by id and drop the oldest.
+    ids = sorted(set(state["seen_ids"]), key=checkin_num)
+    state["seen_ids"] = ids[-MAX_HISTORY:]
     STATE_FILE.write_text(json.dumps(state, indent=2))
 
 
