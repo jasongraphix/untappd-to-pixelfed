@@ -7,11 +7,19 @@ on:
 permissions:
   contents: write
 
+# one run at a time, so two runs can't post the same checkin
+concurrency:
+  group: crosspost
+  cancel-in-progress: false
+
 jobs:
   crosspost:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # latest branch tip, not the commit from when a queued run was triggered
+          ref: ${{ github.ref }}
 
       - uses: actions/setup-python@v5
         with:
@@ -26,7 +34,25 @@ jobs:
           PIXELFED_TOKEN: ${{ secrets.PIXELFED_TOKEN }}
 
       - name: Commit updated state
+        # run even if the script failed, so posts made before the failure are recorded
+        if: always()
         run: |
+          git diff --quiet state.json && exit 0
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git diff --quiet state.json || (git add state.json && git commit -m "Update seen checkins" && git push)
+          cp state.json "$RUNNER_TEMP/state.json"
+          for attempt in 1 2 3 4 5; do
+            # start from the latest branch and add our ids to whatever is there,
+            # which can't hit a merge conflict
+            git fetch origin "$GITHUB_REF_NAME" && git reset --hard FETCH_HEAD && python - <<'PY' || { sleep $((attempt * 10)); continue; }
+          import json, os
+          ours = json.load(open(os.environ["RUNNER_TEMP"] + "/state.json"))["seen_ids"]
+          state = json.load(open("state.json"))
+          state["seen_ids"] += [i for i in ours if i not in state["seen_ids"]]
+          json.dump(state, open("state.json", "w"), indent=2)
+          PY
+            git diff --quiet state.json && exit 0
+            git commit -m "Update seen checkins" state.json && git push origin "HEAD:$GITHUB_REF_NAME" && exit 0
+            sleep $((attempt * 10))
+          done
+          exit 1

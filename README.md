@@ -39,11 +39,12 @@ If you ever need to reset which checkins have been posted — e.g. first-time se
 }
 ```
 
-Any checkin ID *not* in that list will be treated as new and posted on the next run. To do a full backfill, seed the list with everything except the oldest entry, verify that first post looks right, then clear the list entirely (or remove ids one at a time) to release the rest.
+Any checkin ID *not* in that list will be treated as new and posted on the next run, unless it is older than every ID in the list (this stops an old checkin from being reposted if you delete a newer one). To do a full backfill, seed the list with everything except the newest entry, verify that first post looks right, then clear the list entirely (or remove ids one at a time) to release the rest.
 
 ## Known limitations
 
+- If Pixelfed doesn't confirm a post (timeout, dropped connection or server error), it is not retried, to avoid a duplicate. The run fails; check Pixelfed, and if the post is missing, remove its ID from `state.json`.
 - Checkins with no photo in the RSS feed are skipped (Pixelfed requires an image per post) and marked seen so they're not retried indefinitely.
 - Caption parsing assumes Untappd's standard title format (`"... is drinking a[n] {beer} by {brewery} at {location}"`). Beer or brewery names that happen to contain literal " by " or " at " will parse incorrectly; the script falls back to posting the raw title rather than failing.
-- No rate-limit backoff — if a large batch (e.g. a backfill) triggers a 429 from Pixelfed partway through, only already-succeeded posts are marked seen. The remaining entries will simply be picked up on the next run.
+- No rate-limit backoff — if a large batch (e.g. a backfill) triggers a 429 from Pixelfed partway through, only already-succeeded posts are marked seen. The remaining entries will simply be picked up on the next run. (Exception: right after clearing `seen_ids`, a failed entry older than everything that did post is not retried.)
 - Image quality is capped by whatever Untappd stores after their own upload compression — this script always pulls the highest-resolution version Untappd has, but that may still be smaller/more compressed than the original camera photo.

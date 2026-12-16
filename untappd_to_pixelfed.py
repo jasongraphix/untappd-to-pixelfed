@@ -83,6 +83,10 @@ def clean_text(entry):
     return "\n".join(parts)
 
 
+class PostUncertain(Exception):
+    """The status request may have reached Pixelfed, so retrying could post twice."""
+
+
 def post_to_pixelfed(image_url, status_text):
     headers = {"Authorization": f"Bearer {PIXELFED_TOKEN}"}
 
@@ -98,18 +102,26 @@ def post_to_pixelfed(image_url, status_text):
     media_resp.raise_for_status()
     media_id = media_resp.json()["id"]
 
-    status_resp = requests.post(
-        f"{PIXELFED_INSTANCE}/api/v1/statuses",
-        headers=headers,
-        data={
-            "status": status_text,
-            "media_ids[]": media_id,
-            "visibility": VISIBILITY,
-        },
-        timeout=30,
-    )
-    status_resp.raise_for_status()
-    return status_resp.json()
+    try:
+        status_resp = requests.post(
+            f"{PIXELFED_INSTANCE}/api/v1/statuses",
+            headers=headers,
+            data={
+                "status": status_text,
+                "media_ids[]": media_id,
+                "visibility": VISIBILITY,
+            },
+            timeout=30,
+        )
+        status_resp.raise_for_status()
+    except requests.ConnectTimeout:
+        raise  # never connected, so nothing was posted
+    except requests.HTTPError as e:
+        if e.response.status_code < 500:
+            raise  # Pixelfed rejected it, so nothing was posted
+        raise PostUncertain(e) from e
+    except requests.RequestException as e:
+        raise PostUncertain(e) from e
 
 
 def main():
@@ -120,14 +132,23 @@ def main():
     if feed.bozo:
         print(f"Feed parse warning: {feed.bozo_exception}", file=sys.stderr)
 
+    # deleting a checkin lets an older one slide back into the feed, so ignore
+    # anything older than the oldest id we remember
+    oldest = min(filter(None, map(checkin_num, seen)), default=0)
+
     # process oldest-first so posts land on Pixelfed in the right order
-    new_entries = [e for e in feed.entries if e.get("id", e.get("link")) not in seen]
+    new_entries = []
+    for e in feed.entries:
+        entry_id = e.get("id", e.get("link"))
+        if entry_id not in seen and not 0 < checkin_num(entry_id) < oldest:
+            new_entries.append(e)
     new_entries.reverse()
 
     if not new_entries:
         print("No new checkins.")
         return
 
+    uncertain = False
     for entry in new_entries:
         entry_id = entry.get("id", entry.get("link"))
         image_url = extract_image_url(entry)
@@ -136,19 +157,28 @@ def main():
         if not image_url:
             print(f"Skipping (no image found): {text[:60]}")
             seen.add(entry_id)
+            state["seen_ids"] = list(seen)
+            save_state(state)
             continue
 
         try:
             post_to_pixelfed(image_url, text)
             print(f"Posted: {text[:60]}")
-        except requests.HTTPError as e:
+        except PostUncertain as e:
+            # marked seen below: a missed post is better than a duplicate
+            uncertain = True
+            print(f"Unconfirmed, not retrying. Check Pixelfed for '{text[:60]}': {e}", file=sys.stderr)
+        except requests.RequestException as e:
             print(f"Failed to post '{text[:60]}': {e}", file=sys.stderr)
             continue  # leave it unmarked so we retry next run
 
+        # save right away, so a crash on a later entry can't lose this post's record
         seen.add(entry_id)
+        state["seen_ids"] = list(seen)
+        save_state(state)
 
-    state["seen_ids"] = list(seen)
-    save_state(state)
+    if uncertain:
+        sys.exit(1)  # fail the run so it gets noticed
 
 
 if __name__ == "__main__":
