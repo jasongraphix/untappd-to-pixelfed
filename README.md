@@ -17,7 +17,7 @@ Cross-posts Untappd checkins to Pixelfed automatically. Runs on a GitHub Actions
 
 ## Setup
 
-1. Fork or clone this repo.
+1. Fork or clone this repo, then delete `state.json`. It lists the checkins already posted from the original account.
 2. In repo **Settings → Secrets and variables → Actions**, add:
    | Secret | Value |
    |---|---|
@@ -25,11 +25,12 @@ Cross-posts Untappd checkins to Pixelfed automatically. Runs on a GitHub Actions
    | `PIXELFED_INSTANCE` | Your Pixelfed instance, e.g. `https://pixelfed.social` |
    | `PIXELFED_TOKEN` | A personal access token from Pixelfed Settings → Applications → Develop, with `write` scope |
 3. Optionally set `PIXELFED_VISIBILITY` (defaults to `public`; other valid values are `unlisted` and `private`).
-4. Trigger the workflow manually once (Actions tab → **Untappd to Pixelfed** → Run workflow) to confirm it posts correctly before letting the cron take over.
+4. Trigger the workflow manually once (Actions tab → **Untappd to Pixelfed** → Run workflow). This first run posts nothing: it records the checkins already in your feed in a new `state.json`, so only later ones are posted.
+5. To test posting right away, remove the last ID from `state.json` and run the workflow again.
 
 ## Re-seeding state (avoiding a backfill flood)
 
-If you ever need to reset which checkins have been posted — e.g. first-time setup, or recovering from a bad `state.json` — edit the `seen_ids` array directly. Entries must match the full checkin URL format used as the RSS `<guid>`:
+If you ever need to reset which checkins have been posted — e.g. to backfill older checkins, or to recover from a bad `state.json` — edit the `seen_ids` array directly. Entries must match the full checkin URL format used as the RSS `<guid>`:
 
 ```json
 {

@@ -37,7 +37,7 @@ jobs:
         # run even if the script failed, so posts made before the failure are recorded
         if: always()
         run: |
-          git diff --quiet state.json && exit 0
+          [ -n "$(git status --porcelain state.json)" ] || exit 0
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           cp state.json "$RUNNER_TEMP/state.json"
@@ -47,11 +47,12 @@ jobs:
             git fetch origin "$GITHUB_REF_NAME" && git reset --hard FETCH_HEAD && python - <<'PY' || { sleep $((attempt * 10)); continue; }
           import json, os
           ours = json.load(open(os.environ["RUNNER_TEMP"] + "/state.json"))["seen_ids"]
-          state = json.load(open("state.json"))
+          state = json.load(open("state.json")) if os.path.exists("state.json") else {"seen_ids": []}
           state["seen_ids"] += [i for i in ours if i not in state["seen_ids"]]
           json.dump(state, open("state.json", "w"), indent=2)
           PY
-            git diff --quiet state.json && exit 0
+            git add state.json
+            git diff --cached --quiet && exit 0
             git commit -m "Update seen checkins" state.json && git push origin "HEAD:$GITHUB_REF_NAME" && exit 0
             sleep $((attempt * 10))
           done

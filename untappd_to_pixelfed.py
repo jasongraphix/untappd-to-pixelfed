@@ -132,6 +132,14 @@ def main():
     if feed.bozo:
         print(f"Feed parse warning: {feed.bozo_exception}", file=sys.stderr)
 
+    # no state file means a fresh setup: remember what's already there, post nothing
+    if not STATE_FILE.exists():
+        ids = [e.get("id", e.get("link")) for e in feed.entries]
+        if ids:  # an empty or failed feed must not count as the first run
+            save_state({"seen_ids": ids})
+        print(f"First run: recorded {len(ids)} existing checkins, posted nothing.")
+        return
+
     # deleting a checkin lets an older one slide back into the feed, so ignore
     # anything older than the oldest id we remember
     oldest = min(filter(None, map(checkin_num, seen)), default=0)
